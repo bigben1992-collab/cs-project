@@ -1,0 +1,152 @@
+<!--einkauf.html coded with help by Gemini-->
+
+{% extends "base.html" %}
+
+{% block title %}Ware Einkaufen – Lagerverwaltung{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <h1 class="page-title" style="color: var(--green);">Ware Einkaufen</h1>
+    <p class="page-subtitle">EAN scannen, OpenFoodFacts-Vorschlag nutzen, Lagerplatz wählen &amp; Einkaufsliste abhaken</p>
+  </header>
+
+  <nav class="nav-panel">
+    <div class="nav-top">
+      <strong>📍 Navigation / Modul wechseln</strong>
+      <button type="button" id="nav-toggle-btn" class="nav-toggle">Einklappen</button>
+    </div>
+    <div id="nav-links-panel" class="nav-links">
+      <a href="{{ url_for('index') }}" class="nav-pill">🏠 Hauptmenü</a>
+      <a href="{{ url_for('verkauf') }}" class="nav-pill">📤 Ware Verkaufen</a>
+      <a href="{{ url_for('bestandsabfrage') }}" class="nav-pill">📋 Bestandsabfrage &amp; Anpassung</a>
+      <a href="{{ url_for('bilanz') }}" class="nav-pill">📊 Bilanz</a>
+    </div>
+  </nav>
+
+  <section class="panel-card accent-green">
+    <div class="panel-header">
+      <h2>📥 Wareneinkauf (EK)</h2>
+    </div>
+
+    <div class="scanner-box">
+      <div id="qr-reader" style="max-width: 380px; margin: 0 auto 12px;"></div>
+      <button type="button" id="btn-start-camera" class="btn btn-secondary">📷 Kamera starten</button>
+      <button type="button" id="btn-stop-camera" class="btn btn-secondary" style="display: none;">⏹ Kamera stoppen</button>
+      <div style="margin-top: 10px;">
+        <label for="file-scan-input" style="cursor: pointer; text-decoration: underline; color: var(--blue); font-size: 0.9rem;">
+          Scan an Image File
+        </label>
+        <input type="file" id="file-scan-input" accept="image/*" style="display: none;">
+      </div>
+      <div id="lookup-status" class="status-text">
+        EAN scannen oder eingeben – bei Treffer wird ein Artikelname vorgeschlagen.
+      </div>
+    </div>
+
+    <form id="einkauf-form">
+      <div class="form-group">
+        <label class="form-label" for="ean-input">Barcode / EAN</label>
+        <input
+          type="text"
+          id="ean-input"
+          name="ean"
+          class="form-control"
+          placeholder="Barcode scannen / eingeben (z. B. 3017620422003)"
+          required
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="name-input">Warenname (Vorschlag oder manuell)</label>
+        <input
+          type="text"
+          id="name-input"
+          name="name"
+          class="form-control"
+          placeholder="Wird bei Treffer automatisch vorgeschlagen"
+          required
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="lagerplatz-input">Lagerplatz (z. B. A1, PUTZMITTEL)</label>
+        <input
+          type="text"
+          id="lagerplatz-input"
+          name="lagerplatz"
+          class="form-control"
+          placeholder="Lagerplatz (z. B. A1)"
+          required
+        >
+        <div id="vorhandene-plaetze" class="plaetze-box" style="display: none;"></div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="menge-input">Menge</label>
+        <input
+          type="number"
+          id="menge-input"
+          name="menge"
+          class="form-control"
+          min="1"
+          value="1"
+          required
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="ek-preis-input">Einkaufspreis Einzeln (€)</label>
+        <input
+          type="number"
+          id="ek-preis-input"
+          name="ek_preis"
+          class="form-control"
+          step="0.01"
+          min="0"
+          placeholder="0.00"
+          required
+        >
+      </div>
+
+      <button type="submit" class="btn btn-green btn-block">Einkauf Buchen</button>
+    </form>
+
+    <div id="einkauf-feedback" class="alert-box"></div>
+
+    <div class="einkaufsliste-card">
+      <div class="einkaufsliste-header">
+        <h3 style="margin: 0;">🛒 Gespeicherte Einkaufsliste</h3>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <select id="einkauf-liste-select" class="form-control" style="width: auto;"></select>
+          <button type="button" id="btn-einkauf-liste-laden" class="btn btn-secondary btn-sm">🔄 Laden</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Abgehakt</th>
+              <th>EAN</th>
+              <th>Warenname</th>
+              <th>Lagerplatz</th>
+              <th>Menge</th>
+              <th>Aktion</th>
+            </tr>
+          </thead>
+          <tbody id="einkauf-liste-tbody">
+            <tr>
+              <td colspan="6">Lade Einkaufsliste...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="{{ url_for('static', filename='js/scanner-helper.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/einkauf.js') }}"></script>
+{% endblock %}

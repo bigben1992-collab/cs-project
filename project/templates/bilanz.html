@@ -1,0 +1,105 @@
+<!-- bilanz.html coded with help by Gemini-->
+
+{% extends "base.html" %}
+
+{% block title %}Bilanz – Lagerverwaltung{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <h1 class="page-title" style="color: var(--pink);">Bilanz</h1>
+    <p class="page-subtitle">Auswertung nach Artikel und Lagerplatz: Bestände, Einkäufe &amp; Verkäufe</p>
+  </header>
+
+  <nav class="nav-panel">
+    <div class="nav-top">
+      <strong>📍 Navigation / Modul wechseln</strong>
+      <button type="button" id="nav-toggle-btn" class="nav-toggle">Einklappen</button>
+    </div>
+    <div id="nav-links-panel" class="nav-links">
+      <a href="{{ url_for('index') }}" class="nav-pill">🏠 Hauptmenü</a>
+      <a href="{{ url_for('einkauf') }}" class="nav-pill">📥 Ware Einkaufen</a>
+      <a href="{{ url_for('verkauf') }}" class="nav-pill">📤 Ware Verkaufen</a>
+      <a href="{{ url_for('bestandsabfrage') }}" class="nav-pill">📋 Bestandsabfrage &amp; Anpassung</a>
+    </div>
+  </nav>
+
+  <section class="panel-card wide accent-pink">
+    <div class="panel-header">
+      <h2>📊 Finanzübersicht &amp; Diagramme</h2>
+    </div>
+
+    <div class="filter-box">
+      <div class="filter-grid">
+        <div>
+          <label class="form-label" for="bilanz-artikel">📦 Artikel filtern</label>
+          <select id="bilanz-artikel" class="form-control">
+            <option value="">-- Alle Artikel --</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="form-label" for="bilanz-lagerplatz">📍 Lagerplatz filtern</label>
+          <select id="bilanz-lagerplatz" class="form-control">
+            <option value="">-- Alle Lagerplätze --</option>
+          </select>
+        </div>
+
+        <div>
+          <button type="button" id="btn-bilanz-reset" class="btn btn-secondary" style="width: 100%;">
+            ♻️ Filter zurücksetzen
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Lagerwert (EK)</div>
+        <div class="kpi-value" id="kpi-lagerwert">0,00 €</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Gesamtbestand</div>
+        <div class="kpi-value" id="kpi-bestand">0 Stk.</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Einkaufssumme (EK)</div>
+        <div class="kpi-value" id="kpi-einkauf">0,00 €</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Verkaufsumsatz (VK)</div>
+        <div class="kpi-value" id="kpi-verkauf">0,00 €</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Differenz (VK − EK)</div>
+        <div class="kpi-value" id="kpi-rohertrag">0,00 €</div>
+      </div>
+    </div>
+
+    <div class="chart-grid">
+      <div class="chart-card">
+        <h3>📦 Bestände nach Artikel (Stück)</h3>
+        <canvas id="chart-bestand-artikel"></canvas>
+      </div>
+
+      <div class="chart-card">
+        <h3>📍 Bestände nach Lagerplatz (Stück)</h3>
+        <canvas id="chart-bestand-platz"></canvas>
+      </div>
+
+      <div class="chart-card">
+        <h3>💶 Einkäufe vs. Verkäufe nach Artikel (€)</h3>
+        <canvas id="chart-ekvk-artikel"></canvas>
+      </div>
+
+      <div class="chart-card">
+        <h3>🏪 Einkäufe vs. Verkäufe nach Lagerplatz (€)</h3>
+        <canvas id="chart-ekvk-platz"></canvas>
+      </div>
+    </div>
+  </section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="{{ url_for('static', filename='js/bilanz.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,710 @@
+# app.py coded with help by Gemini
+import requests
+from flask import Flask, render_template, jsonify, request
+from database import init_db, get_db_connection
+
+app = Flask(__name__)
+init_db()
+
+
+def _get_or_create_liste_id(conn, listen_name: str) -> int:
+    """Gibt die ID einer Einkaufsliste zurück und legt sie bei Bedarf an."""
+    clean_name = (listen_name or "Standard-Einkaufsliste").strip() or "Standard-Einkaufsliste"
+    conn.execute("INSERT OR IGNORE INTO einkaufslisten (name) VALUES (?)", (clean_name,))
+    row = conn.execute("SELECT id FROM einkaufslisten WHERE name = ?", (clean_name,)).fetchone()
+    return row["id"]
+
+
+# ---------------------------------------------------------------------------
+# Seitenrouten (schlank & ohne doppelte Weiterleitungen)
+# ---------------------------------------------------------------------------
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/einkauf")
+def einkauf():
+    return render_template("einkauf.html")
+
+
+@app.route("/verkauf")
+def verkauf():
+    return render_template("verkauf.html")
+
+
+@app.route("/bestand")
+def bestandsabfrage():
+    return render_template("bestandsabfrage.html")
+
+
+@app.route("/bilanz")
+def bilanz():
+    return render_template("bilanz.html")
+
+
+# ---------------------------------------------------------------------------
+# EAN-Lookup (lokaler Stamm + vorhandene Lagerplätze + OpenFoodFacts)
+# ---------------------------------------------------------------------------
+
+@app.route("/api/ean/<ean>")
+def api_ean_lookup(ean: str):
+    clean_ean = ean.strip()
+    if not clean_ean:
+        return jsonify({"error": "Ungültige EAN"}), 400
+
+    with get_db_connection() as conn:
+        lokal = conn.execute(
+            "SELECT id, name, ek_preis, vk_preis FROM artikel WHERE ean = ?",
+            (clean_ean,),
+        ).fetchone()
+
+        if lokal:
+            platz_rows = conn.execute(
+                """
+                SELECT l.code, bp.menge
+                FROM bestandsplaetze bp
+                JOIN lagerplaetze l ON l.id = bp.lagerplatz_id
+                WHERE bp.artikel_id = ?
+                ORDER BY l.code ASC
+                """,
+                (lokal["id"],),
+            ).fetchall()
+
+            return jsonify({
+                "found": True,
+                "source": "Lokaler Artikelstamm",
+                "suggested_name": lokal["name"],
+                "ek_preis": lokal["ek_preis"],
+                "vk_preis": lokal["vk_preis"],
+                "plaetze": [{"code": r["code"], "menge": r["menge"]} for r in platz_rows],
+            })
+
+    # Fallback: OpenFoodFacts-API
+    try:
+        url = f"https://world.openfoodfacts.org/api/v2/product/{clean_ean}.json"
+        resp = requests.get(
+            url,
+            headers={"User-Agent": "CS50-Warenwirtschaft/2.0 (student-project)"},
+            timeout=5,
+        )
+        if resp.status_code == 200:
+            payload = resp.json()
+            if payload.get("status") == 1:
+                product = payload.get("product", {})
+                suggested = (
+                    product.get("product_name_de")
+                    or product.get("product_name")
+                    or product.get("generic_name")
+                    or ""
+                ).strip()
+                if suggested:
+                    return jsonify({
+                        "found": True,
+                        "source": "OpenFoodFacts",
+                        "suggested_name": suggested,
+                        "ek_preis": None,
+                        "vk_preis": None,
+                        "plaetze": [],
+                    })
+    except requests.RequestException:
+        pass
+
+    return jsonify({"found": False, "suggested_name": "", "plaetze": []})
+
+
+# ---------------------------------------------------------------------------
+# Einkauf & Verkauf
+# ---------------------------------------------------------------------------
+
+@app.route("/api/einkauf", methods=["POST"])
+def api_einkauf():
+    data = request.get_json(silent=True) or {}
+    ean = (data.get("ean") or "").strip()
+    name = (data.get("name") or "").strip()
+    lagerplatz = (data.get("lagerplatz") or "").strip().upper()
+
+    try:
+        menge = int(data.get("menge", 0))
+        ek_preis = float(data.get("ek_preis", 0.0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Menge und Einkaufspreis müssen gültige Zahlen sein."}), 400
+
+    if not ean or not name or not lagerplatz:
+        return jsonify({"error": "EAN, Warenname und Lagerplatz sind Pflichtfelder."}), 400
+    if menge <= 0:
+        return jsonify({"error": "Die Einkaufsmenge muss größer als 0 sein."}), 400
+    if ek_preis < 0:
+        return jsonify({"error": "Der Einkaufspreis darf nicht negativ sein."}), 400
+
+    with get_db_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO artikel (ean, name, ek_preis)
+            VALUES (?, ?, ?)
+            ON CONFLICT(ean) DO UPDATE SET
+                name = excluded.name,
+                ek_preis = excluded.ek_preis
+            """,
+            (ean, name, ek_preis),
+        )
+        artikel_id = conn.execute("SELECT id FROM artikel WHERE ean = ?", (ean,)).fetchone()["id"]
+
+        conn.execute("INSERT OR IGNORE INTO lagerplaetze (code) VALUES (?)", (lagerplatz,))
+        lagerplatz_id = conn.execute(
+            "SELECT id FROM lagerplaetze WHERE code = ?", (lagerplatz,)
+        ).fetchone()["id"]
+
+        conn.execute(
+            """
+            INSERT INTO bestandsplaetze (artikel_id, lagerplatz_id, menge)
+            VALUES (?, ?, ?)
+            ON CONFLICT(artikel_id, lagerplatz_id) DO UPDATE SET
+                menge = menge + excluded.menge
+            """,
+            (artikel_id, lagerplatz_id, menge),
+        )
+        neuer_bestand = conn.execute(
+            "SELECT menge FROM bestandsplaetze WHERE artikel_id = ? AND lagerplatz_id = ?",
+            (artikel_id, lagerplatz_id),
+        ).fetchone()["menge"]
+
+        conn.execute(
+            """
+            INSERT INTO buchungen (typ, artikel_id, nach_lagerplatz_id, menge, einzelpreis)
+            VALUES ('EINKAUF', ?, ?, ?, ?)
+            """,
+            (artikel_id, lagerplatz_id, menge, ek_preis),
+        )
+        conn.commit()
+
+    return jsonify({
+        "status": "ok",
+        "ean": ean,
+        "name": name,
+        "lagerplatz": lagerplatz,
+        "menge": menge,
+        "neuer_bestand": neuer_bestand,
+    }), 201
+
+
+@app.route("/api/verkauf", methods=["POST"])
+def api_verkauf():
+    data = request.get_json(silent=True) or {}
+    ean = (data.get("ean") or "").strip()
+    lagerplatz = (data.get("lagerplatz") or "").strip().upper()
+
+    try:
+        menge = int(data.get("menge", 0))
+        vk_preis = float(data.get("vk_preis", 0.0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Menge und Verkaufspreis müssen gültige Zahlen sein."}), 400
+
+    if not ean or not lagerplatz:
+        return jsonify({"error": "EAN und Lagerplatz sind Pflichtfelder."}), 400
+    if menge <= 0:
+        return jsonify({"error": "Die Verkaufsmenge muss größer als 0 sein."}), 400
+    if vk_preis < 0:
+        return jsonify({"error": "Der Verkaufspreis darf nicht negativ sein."}), 400
+
+    with get_db_connection() as conn:
+        artikel = conn.execute("SELECT id, name FROM artikel WHERE ean = ?", (ean,)).fetchone()
+        if not artikel:
+            return jsonify({"error": f"Artikel mit EAN '{ean}' wurde nicht gefunden."}), 404
+
+        platz = conn.execute("SELECT id, code FROM lagerplaetze WHERE code = ?", (lagerplatz,)).fetchone()
+        if not platz:
+            return jsonify({"error": f"Lagerplatz '{lagerplatz}' existiert nicht."}), 404
+
+        bestand_row = conn.execute(
+            "SELECT menge FROM bestandsplaetze WHERE artikel_id = ? AND lagerplatz_id = ?",
+            (artikel["id"], platz["id"]),
+        ).fetchone()
+
+        aktueller_bestand = bestand_row["menge"] if bestand_row else 0
+        if aktueller_bestand < menge:
+            return jsonify({
+                "error": (
+                    f"Nicht genügend Bestand auf {platz['code']}: "
+                    f"verfügbar {aktueller_bestand} Stk., angefragt {menge} Stk."
+                )
+            }), 400
+
+        neuer_bestand = aktueller_bestand - menge
+        conn.execute(
+            "UPDATE bestandsplaetze SET menge = ? WHERE artikel_id = ? AND lagerplatz_id = ?",
+            (neuer_bestand, artikel["id"], platz["id"]),
+        )
+        conn.execute("UPDATE artikel SET vk_preis = ? WHERE id = ?", (vk_preis, artikel["id"]))
+        conn.execute(
+            """
+            INSERT INTO buchungen (typ, artikel_id, von_lagerplatz_id, menge, einzelpreis)
+            VALUES ('VERKAUF', ?, ?, ?, ?)
+            """,
+            (artikel["id"], platz["id"], menge, vk_preis),
+        )
+        conn.commit()
+
+    return jsonify({
+        "status": "ok",
+        "ean": ean,
+        "name": artikel["name"],
+        "lagerplatz": platz["code"],
+        "menge": menge,
+        "neuer_bestand": neuer_bestand,
+    }), 201
+
+
+# ---------------------------------------------------------------------------
+# Bestandsabfrage, Anpassung & Umlagerung
+# ---------------------------------------------------------------------------
+
+@app.route("/api/bestand")
+def api_bestand():
+    suche = (request.args.get("suche") or "").strip()
+    lagerplatz = (request.args.get("lagerplatz") or "").strip().upper()
+    nur_bestand_null = (request.args.get("bestand_null") or "").strip() in ("1", "true", "yes")
+
+    sql = """
+        SELECT
+            a.id AS artikel_id,
+            a.ean,
+            a.name,
+            a.ek_preis,
+            a.vk_preis,
+            l.id AS lagerplatz_id,
+            l.code AS lagerplatz,
+            bp.menge
+        FROM bestandsplaetze bp
+        JOIN artikel a ON a.id = bp.artikel_id
+        JOIN lagerplaetze l ON l.id = bp.lagerplatz_id
+        WHERE 1=1
+    """
+    params = []
+
+    if suche:
+        sql += " AND (a.ean LIKE ? OR a.name LIKE ?)"
+        term = f"%{suche}%"
+        params.extend([term, term])
+
+    if lagerplatz:
+        sql += " AND l.code = ?"
+        params.append(lagerplatz)
+
+    if nur_bestand_null:
+        sql += " AND bp.menge = 0"
+
+    sql += " ORDER BY a.name ASC, l.code ASC"
+
+    with get_db_connection() as conn:
+        rows = conn.execute(sql, params).fetchall()
+        plaetze = conn.execute("SELECT code FROM lagerplaetze ORDER BY code ASC").fetchall()
+
+    return jsonify({
+        "items": [
+            {
+                "artikel_id": r["artikel_id"],
+                "ean": r["ean"],
+                "name": r["name"],
+                "ek_preis": r["ek_preis"],
+                "vk_preis": r["vk_preis"],
+                "lagerplatz_id": r["lagerplatz_id"],
+                "lagerplatz": r["lagerplatz"],
+                "menge": r["menge"],
+            }
+            for r in rows
+        ],
+        "lagerplaetze": [p["code"] for p in plaetze],
+    })
+
+
+@app.route("/api/artikel/anpassen", methods=["POST"])
+def api_artikel_anpassen():
+    data = request.get_json(silent=True) or {}
+
+    try:
+        artikel_id = int(data.get("artikel_id", 0))
+        lagerplatz_id = int(data.get("lagerplatz_id", 0))
+        neue_menge = int(data.get("menge", 0))
+        ek_preis = float(data.get("ek_preis", 0.0))
+        vk_preis = float(data.get("vk_preis", 0.0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Ungültige Zahlenwerte bei Menge oder Preisen."}), 400
+
+    neuer_name = (data.get("name") or "").strip()
+    if artikel_id <= 0 or lagerplatz_id <= 0 or not neuer_name:
+        return jsonify({"error": "Artikel, Lagerplatz und Bezeichnung sind erforderlich."}), 400
+    if neue_menge < 0 or ek_preis < 0 or vk_preis < 0:
+        return jsonify({"error": "Menge und Preise dürfen nicht negativ sein."}), 400
+
+    with get_db_connection() as conn:
+        bestand_row = conn.execute(
+            "SELECT menge FROM bestandsplaetze WHERE artikel_id = ? AND lagerplatz_id = ?",
+            (artikel_id, lagerplatz_id),
+        ).fetchone()
+        if not bestand_row:
+            return jsonify({"error": "Bestandseintrag wurde nicht gefunden."}), 404
+
+        alte_menge = bestand_row["menge"]
+
+        conn.execute(
+            "UPDATE artikel SET name = ?, ek_preis = ?, vk_preis = ? WHERE id = ?",
+            (neuer_name, ek_preis, vk_preis, artikel_id),
+        )
+        conn.execute(
+            "UPDATE bestandsplaetze SET menge = ? WHERE artikel_id = ? AND lagerplatz_id = ?",
+            (neue_menge, artikel_id, lagerplatz_id),
+        )
+        if neue_menge != alte_menge:
+            conn.execute(
+                """
+                INSERT INTO buchungen (typ, artikel_id, von_lagerplatz_id, nach_lagerplatz_id, menge, einzelpreis)
+                VALUES ('INVENTUR', ?, ?, ?, ?, ?)
+                """,
+                (artikel_id, lagerplatz_id, lagerplatz_id, neue_menge, ek_preis),
+            )
+        conn.commit()
+
+    return jsonify({"status": "ok", "message": f'"{neuer_name}" wurde aktualisiert.'})
+
+
+@app.route("/api/umlagerung", methods=["POST"])
+def api_umlagerung():
+    data = request.get_json(silent=True) or {}
+    ziel_code = (data.get("ziel_lagerplatz") or "").strip().upper()
+
+    try:
+        artikel_id = int(data.get("artikel_id", 0))
+        quell_platz_id = int(data.get("quell_lagerplatz_id", 0))
+        menge = int(data.get("menge", 0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Ungültige Werte für die Umlagerung."}), 400
+
+    if artikel_id <= 0 or quell_platz_id <= 0 or not ziel_code or menge <= 0:
+        return jsonify({"error": "Artikel, Quellplatz, Zielplatz und Menge (> 0) sind erforderlich."}), 400
+
+    with get_db_connection() as conn:
+        quell_platz = conn.execute(
+            "SELECT id, code FROM lagerplaetze WHERE id = ?", (quell_platz_id,)
+        ).fetchone()
+        if not quell_platz:
+            return jsonify({"error": "Quell-Lagerplatz nicht gefunden."}), 404
+        if quell_platz["code"] == ziel_code:
+            return jsonify({"error": "Quell- und Ziel-Lagerplatz dürfen nicht gleich sein."}), 400
+
+        quell_bestand_row = conn.execute(
+            "SELECT menge FROM bestandsplaetze WHERE artikel_id = ? AND lagerplatz_id = ?",
+            (artikel_id, quell_platz_id),
+        ).fetchone()
+        quell_bestand = quell_bestand_row["menge"] if quell_bestand_row else 0
+        if quell_bestand < menge:
+            return jsonify({
+                "error": f"Nicht genug Bestand auf {quell_platz['code']} (verfügbar: {quell_bestand} Stk.)."
+            }), 400
+
+        conn.execute("INSERT OR IGNORE INTO lagerplaetze (code) VALUES (?)", (ziel_code,))
+        ziel_platz = conn.execute(
+            "SELECT id, code FROM lagerplaetze WHERE code = ?", (ziel_code,)
+        ).fetchone()
+
+        conn.execute(
+            "UPDATE bestandsplaetze SET menge = menge - ? WHERE artikel_id = ? AND lagerplatz_id = ?",
+            (menge, artikel_id, quell_platz_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO bestandsplaetze (artikel_id, lagerplatz_id, menge)
+            VALUES (?, ?, ?)
+            ON CONFLICT(artikel_id, lagerplatz_id) DO UPDATE SET
+                menge = menge + excluded.menge
+            """,
+            (artikel_id, ziel_platz["id"], menge),
+        )
+
+        ek_preis = conn.execute("SELECT ek_preis FROM artikel WHERE id = ?", (artikel_id,)).fetchone()["ek_preis"]
+        conn.execute(
+            """
+            INSERT INTO buchungen (typ, artikel_id, von_lagerplatz_id, nach_lagerplatz_id, menge, einzelpreis)
+            VALUES ('UMLAGERUNG', ?, ?, ?, ?, ?)
+            """,
+            (artikel_id, quell_platz_id, ziel_platz["id"], menge, ek_preis),
+        )
+        conn.commit()
+
+    return jsonify({
+        "status": "ok",
+        "message": f"{menge} Stk. von {quell_platz['code']} nach {ziel_platz['code']} umgelagert.",
+    })
+
+
+# ---------------------------------------------------------------------------
+# Einkaufsliste
+# ---------------------------------------------------------------------------
+
+@app.route("/api/einkaufsliste", methods=["GET"])
+def api_get_einkaufsliste():
+    listen_name = (request.args.get("liste") or "Standard-Einkaufsliste").strip()
+    with get_db_connection() as conn:
+        listen_rows = conn.execute("SELECT name FROM einkaufslisten ORDER BY id ASC").fetchall()
+        listen = [r["name"] for r in listen_rows]
+        if "Standard-Einkaufsliste" not in listen:
+            listen.insert(0, "Standard-Einkaufsliste")
+
+        liste_row = conn.execute(
+            "SELECT id FROM einkaufslisten WHERE name = ?", (listen_name,)
+        ).fetchone()
+
+        positionen = []
+        if liste_row:
+            pos_rows = conn.execute(
+                """
+                SELECT id, ean, artikel_name, lagerplatz_code, menge, erledigt
+                FROM einkaufsliste_positionen
+                WHERE liste_id = ?
+                ORDER BY erledigt ASC, id ASC
+                """,
+                (liste_row["id"],),
+            ).fetchall()
+            positionen = [
+                {
+                    "id": p["id"],
+                    "ean": p["ean"],
+                    "artikel_name": p["artikel_name"],
+                    "lagerplatz_code": p["lagerplatz_code"] or "",
+                    "menge": p["menge"],
+                    "erledigt": bool(p["erledigt"]),
+                }
+                for p in pos_rows
+            ]
+
+    return jsonify({"liste": listen_name, "listen": listen, "positionen": positionen})
+
+
+@app.route("/api/einkaufsliste/hinzufuegen", methods=["POST"])
+def api_einkaufsliste_hinzufuegen():
+    data = request.get_json(silent=True) or {}
+    listen_name = (data.get("liste") or "Standard-Einkaufsliste").strip()
+    ean = (data.get("ean") or "").strip()
+    artikel_name = (data.get("artikel_name") or "").strip()
+    lagerplatz_code = (data.get("lagerplatz_code") or "").strip().upper()
+
+    try:
+        menge = int(data.get("menge", 1))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Ungültige Bestellmenge."}), 400
+
+    if not ean or not artikel_name or menge <= 0:
+        return jsonify({"error": "EAN, Artikelname und Menge (> 0) sind erforderlich."}), 400
+
+    with get_db_connection() as conn:
+        liste_id = _get_or_create_liste_id(conn, listen_name)
+        existing = conn.execute(
+            """
+            SELECT id, menge FROM einkaufsliste_positionen
+            WHERE liste_id = ? AND ean = ? AND lagerplatz_code = ?
+            """,
+            (liste_id, ean, lagerplatz_code),
+        ).fetchone()
+
+        if existing:
+            conn.execute(
+                """
+                UPDATE einkaufsliste_positionen
+                SET menge = ?, artikel_name = ?, erledigt = 0
+                WHERE id = ?
+                """,
+                (existing["menge"] + menge, artikel_name, existing["id"]),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO einkaufsliste_positionen
+                    (liste_id, ean, artikel_name, lagerplatz_code, menge, erledigt)
+                VALUES (?, ?, ?, ?, ?, 0)
+                """,
+                (liste_id, ean, artikel_name, lagerplatz_code, menge),
+            )
+        conn.commit()
+
+    return jsonify({"status": "ok", "message": f'"{artikel_name}" auf Einkaufsliste gesetzt.'}), 201
+
+
+@app.route("/api/einkaufsliste/<int:pos_id>", methods=["PATCH"])
+def api_einkaufsliste_update(pos_id: int):
+    data = request.get_json(silent=True) or {}
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT id, menge, lagerplatz_code, erledigt FROM einkaufsliste_positionen WHERE id = ?",
+            (pos_id,),
+        ).fetchone()
+        if not row:
+            return jsonify({"error": "Position nicht gefunden."}), 404
+
+        neue_menge = row["menge"]
+        if "menge" in data:
+            try:
+                neue_menge = int(data["menge"])
+            except (TypeError, ValueError):
+                return jsonify({"error": "Menge muss eine Ganzzahl sein."}), 400
+            if neue_menge <= 0:
+                return jsonify({"error": "Menge muss größer als 0 sein."}), 400
+
+        neuer_platz = (
+            (data.get("lagerplatz_code") or "").strip().upper()
+            if "lagerplatz_code" in data
+            else row["lagerplatz_code"]
+        )
+        neuer_status = (
+            (1 if bool(data["erledigt"]) else 0)
+            if "erledigt" in data
+            else row["erledigt"]
+        )
+
+        conn.execute(
+            """
+            UPDATE einkaufsliste_positionen
+            SET menge = ?, lagerplatz_code = ?, erledigt = ?
+            WHERE id = ?
+            """,
+            (neue_menge, neuer_platz, neuer_status, pos_id),
+        )
+        conn.commit()
+
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/einkaufsliste/<int:pos_id>", methods=["DELETE"])
+def api_einkaufsliste_delete(pos_id: int):
+    with get_db_connection() as conn:
+        cur = conn.execute("DELETE FROM einkaufsliste_positionen WHERE id = ?", (pos_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            return jsonify({"error": "Position nicht gefunden."}), 404
+    return jsonify({"status": "ok"})
+
+
+# ---------------------------------------------------------------------------
+# Bilanz & Diagrammdaten
+# ---------------------------------------------------------------------------
+
+@app.route("/api/bilanz")
+def api_bilanz():
+    artikel_filter = (request.args.get("artikel_id") or "").strip()
+    lagerplatz_filter = (request.args.get("lagerplatz") or "").strip().upper()
+
+    with get_db_connection() as conn:
+        alle_artikel = [
+            {"id": r["id"], "ean": r["ean"], "name": r["name"]}
+            for r in conn.execute("SELECT id, ean, name FROM artikel ORDER BY name ASC").fetchall()
+        ]
+        alle_plaetze = [
+            r["code"] for r in conn.execute("SELECT code FROM lagerplaetze ORDER BY code ASC").fetchall()
+        ]
+
+        bestand_sql = """
+            SELECT a.id AS artikel_id, a.name AS artikel_name, a.ek_preis, l.code AS lagerplatz, bp.menge
+            FROM bestandsplaetze bp
+            JOIN artikel a ON a.id = bp.artikel_id
+            JOIN lagerplaetze l ON l.id = bp.lagerplatz_id
+            WHERE 1=1
+        """
+        bestand_params = []
+        if artikel_filter:
+            bestand_sql += " AND a.id = ?"
+            bestand_params.append(int(artikel_filter))
+        if lagerplatz_filter:
+            bestand_sql += " AND l.code = ?"
+            bestand_params.append(lagerplatz_filter)
+
+        bestand_rows = conn.execute(bestand_sql, bestand_params).fetchall()
+
+        lagerwert_ek = 0.0
+        gesamtbestand_stk = 0
+        bestand_pro_platz = {}
+        bestand_pro_artikel = {}
+
+        for r in bestand_rows:
+            menge = int(r["menge"])
+            ek = float(r["ek_preis"])
+            gesamtbestand_stk += menge
+            lagerwert_ek += menge * ek
+            bestand_pro_platz[r["lagerplatz"]] = bestand_pro_platz.get(r["lagerplatz"], 0) + menge
+            bestand_pro_artikel[r["artikel_name"]] = bestand_pro_artikel.get(r["artikel_name"], 0) + menge
+
+        buchung_sql = """
+            SELECT b.typ, b.menge, b.einzelpreis, a.name AS artikel_name,
+                   lp_nach.code AS nach_platz, lp_von.code AS von_platz
+            FROM buchungen b
+            JOIN artikel a ON a.id = b.artikel_id
+            LEFT JOIN lagerplaetze lp_nach ON lp_nach.id = b.nach_lagerplatz_id
+            LEFT JOIN lagerplaetze lp_von ON lp_von.id = b.von_lagerplatz_id
+            WHERE b.typ IN ('EINKAUF', 'VERKAUF')
+        """
+        buchung_params = []
+        if artikel_filter:
+            buchung_sql += " AND a.id = ?"
+            buchung_params.append(int(artikel_filter))
+        if lagerplatz_filter:
+            buchung_sql += " AND (lp_nach.code = ? OR lp_von.code = ?)"
+            buchung_params.extend([lagerplatz_filter, lagerplatz_filter])
+
+        buchung_rows = conn.execute(buchung_sql, buchung_params).fetchall()
+
+        einkauf_summe = 0.0
+        verkauf_summe = 0.0
+        ek_pro_artikel = {}
+        vk_pro_artikel = {}
+        ek_pro_platz = {}
+        vk_pro_platz = {}
+
+        for b in buchung_rows:
+            betrag = int(b["menge"]) * float(b["einzelpreis"])
+            art = b["artikel_name"]
+            if b["typ"] == "EINKAUF":
+                einkauf_summe += betrag
+                ek_pro_artikel[art] = round(ek_pro_artikel.get(art, 0.0) + betrag, 2)
+                platz = b["nach_platz"]
+                if platz and (not lagerplatz_filter or platz == lagerplatz_filter):
+                    ek_pro_platz[platz] = round(ek_pro_platz.get(platz, 0.0) + betrag, 2)
+            elif b["typ"] == "VERKAUF":
+                verkauf_summe += betrag
+                vk_pro_artikel[art] = round(vk_pro_artikel.get(art, 0.0) + betrag, 2)
+                platz = b["von_platz"]
+                if platz and (not lagerplatz_filter or platz == lagerplatz_filter):
+                    vk_pro_platz[platz] = round(vk_pro_platz.get(platz, 0.0) + betrag, 2)
+
+        platz_labels = sorted(set(bestand_pro_platz) | set(ek_pro_platz) | set(vk_pro_platz))
+        artikel_labels = sorted(set(bestand_pro_artikel) | set(ek_pro_artikel) | set(vk_pro_artikel))
+
+    return jsonify({
+        "filter": {"artikel": alle_artikel, "lagerplaetze": alle_plaetze},
+        "kpis": {
+            "lagerwert_ek": round(lagerwert_ek, 2),
+            "gesamtbestand_stk": gesamtbestand_stk,
+            "einkauf_summe": round(einkauf_summe, 2),
+            "verkauf_summe": round(verkauf_summe, 2),
+            "rohertrag": round(verkauf_summe - einkauf_summe, 2),
+        },
+        "charts": {
+            "platz": {
+                "labels": platz_labels,
+                "bestand": [bestand_pro_platz.get(k, 0) for k in platz_labels],
+                "einkauf_eur": [ek_pro_platz.get(k, 0.0) for k in platz_labels],
+                "verkauf_eur": [vk_pro_platz.get(k, 0.0) for k in platz_labels],
+            },
+            "artikel": {
+                "labels": artikel_labels,
+                "bestand": [bestand_pro_artikel.get(k, 0) for k in artikel_labels],
+                "einkauf_eur": [ek_pro_artikel.get(k, 0.0) for k in artikel_labels],
+                "verkauf_eur": [vk_pro_artikel.get(k, 0.0) for k in artikel_labels],
+            },
+        },
+    })
+
+
+import os
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=True)

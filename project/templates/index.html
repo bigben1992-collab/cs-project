@@ -1,0 +1,38 @@
+<!--index.html coded with help by Gemini-->
+
+{% extends "base.html" %}
+
+{% block title %}Lagerverwaltung – Hauptmenü{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <h1 class="page-title">Lagerverwaltung</h1>
+    <p class="page-subtitle">Bitte wählen Sie ein Modul aus:</p>
+  </header>
+
+  <main class="menu-grid">
+    <a href="{{ url_for('einkauf') }}" class="menu-card accent-green">
+      <div class="icon-circle icon-green">📥</div>
+      <h2>Ware Einkaufen</h2>
+      <p>EAN-Scan, OpenFoodFacts-Vorschläge &amp; Einkaufslisten</p>
+    </a>
+
+    <a href="{{ url_for('verkauf') }}" class="menu-card accent-blue">
+      <div class="icon-circle icon-blue">📤</div>
+      <h2>Ware Verkaufen</h2>
+      <p>Verkäufe buchen &amp; Lagerplätze gezielt auswählen</p>
+    </a>
+
+    <a href="{{ url_for('bestandsabfrage') }}" class="menu-card accent-purple">
+      <div class="icon-circle icon-purple">📋</div>
+      <h2>Bestandsabfrage &amp; Anpassung</h2>
+      <p>Filtern, anpassen, umlagern &amp; Einkaufsliste pflegen</p>
+    </a>
+
+    <a href="{{ url_for('bilanz') }}" class="menu-card accent-pink">
+      <div class="icon-circle icon-pink">📊</div>
+      <h2>Bilanz</h2>
+      <p>Kennzahlen &amp; Diagramme zu Bestand, EK und VK</p>
+    </a>
+  </main>
+{% endblock %}
