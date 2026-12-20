@@ -1,15 +1,20 @@
 # database.py coded with help by Gemini
+import os
 import sqlite3
+from pathlib import Path
 
-DB_NAME = "wawi.db"
+DEFAULT_DB_PATH = Path(__file__).resolve().parent / "wawi.db"
+DB_PATH = Path(os.environ.get("DB_PATH", str(DEFAULT_DB_PATH)))
 
 
 def get_db_connection() -> sqlite3.Connection:
     """Öffnet eine SQLite-Verbindung mit Spaltenzugriff per Name und aktivierten Foreign Keys."""
-    conn = sqlite3.connect(DB_NAME)
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
+
 
 
 def init_db() -> None:
