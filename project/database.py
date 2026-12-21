@@ -22,6 +22,7 @@ def _adapt_sql_for_pg(sql: str) -> str:
         adapted,
         flags=re.IGNORECASE,
     )
+    adapted = re.sub(r"\bexcluded\.", "EXCLUDED.", adapted)
     if re.search(r"INSERT\s+INTO\s+lagerplaetze\s*\(code\)\s*VALUES", adapted, re.IGNORECASE):
         adapted += " ON CONFLICT (code) DO NOTHING"
     elif re.search(r"INSERT\s+INTO\s+einkaufslisten\s*\(name\)\s*VALUES", adapted, re.IGNORECASE):

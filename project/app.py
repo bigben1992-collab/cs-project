@@ -1,4 +1,5 @@
 # app.py coded with help by Gemini
+import os
 import requests
 from flask import Flask, render_template, jsonify, request
 from database import init_db, get_db_connection
@@ -144,8 +145,8 @@ def api_einkauf():
             INSERT INTO artikel (ean, name, ek_preis)
             VALUES (?, ?, ?)
             ON CONFLICT(ean) DO UPDATE SET
-                name = excluded.name,
-                ek_preis = excluded.ek_preis
+                name = EXCLUDED.name,
+                ek_preis = EXCLUDED.ek_preis
             """,
             (ean, name, ek_preis),
         )
@@ -161,7 +162,7 @@ def api_einkauf():
             INSERT INTO bestandsplaetze (artikel_id, lagerplatz_id, menge)
             VALUES (?, ?, ?)
             ON CONFLICT(artikel_id, lagerplatz_id) DO UPDATE SET
-                menge = menge + excluded.menge
+                menge = bestandsplaetze.menge + EXCLUDED.menge
             """,
             (artikel_id, lagerplatz_id, menge),
         )
@@ -417,7 +418,7 @@ def api_umlagerung():
             INSERT INTO bestandsplaetze (artikel_id, lagerplatz_id, menge)
             VALUES (?, ?, ?)
             ON CONFLICT(artikel_id, lagerplatz_id) DO UPDATE SET
-                menge = menge + excluded.menge
+                menge = bestandsplaetze.menge + EXCLUDED.menge
             """,
             (artikel_id, ziel_platz["id"], menge),
         )
@@ -479,6 +480,8 @@ def api_get_einkaufsliste():
             ]
 
     return jsonify({"liste": listen_name, "listen": listen, "positionen": positionen})
+
+
 @app.route("/api/einkaufslisten/erstellen", methods=["POST"])
 def api_einkaufsliste_erstellen():
     data = request.get_json(silent=True) or {}
@@ -492,6 +495,7 @@ def api_einkaufsliste_erstellen():
         conn.commit()
 
     return jsonify({"status": "ok", "name": listen_name}), 201
+
 
 @app.route("/api/einkaufslisten", methods=["DELETE"])
 def api_einkaufsliste_loeschen():
@@ -740,8 +744,6 @@ def api_bilanz():
         },
     })
 
-
-import os
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
