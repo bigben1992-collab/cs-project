@@ -17,27 +17,104 @@ const chartInstances = {
   ekvkPlatz: null,
 };
 
+function isMobileViewport() {
+  return window.innerWidth < 640;
+}
+
 function formatEur(val) {
   return `${Number(val || 0).toFixed(2).replace(".", ",")} €`;
 }
 
-function renderBarChart(key, canvasId, labels, datasets, isEuro = false) {
+function shortenLabel(label, maxLen = 22) {
+  const text = String(label || "");
+  if (text.length <= maxLen) return text;
+  return `${text.slice(0, maxLen - 1).trim()}…`;
+}
+
+function setChartHeight(canvasId, labelCount, horizontal) {
+  const canvas = document.getElementById(canvasId);
+  const wrap = canvas?.parentElement;
+  if (!wrap) return;
+
+  if (horizontal) {
+    const rows = Math.max(labelCount || 1, 2);
+    wrap.style.height = `${Math.min(Math.max(rows * 58 + 70, 220), 520)}px`;
+  } else {
+    wrap.style.height = isMobileViewport() ? "250px" : "300px";
+  }
+}
+
+function renderBarChart(key, canvasId, labels, datasets, options = {}) {
+  const { isEuro = false, forceHorizontalOnMobile = false } = options;
+
   if (chartInstances[key]) {
     chartInstances[key].destroy();
   }
+
+  const mobile = isMobileViewport();
+  const horizontal = mobile && forceHorizontalOnMobile;
+  setChartHeight(canvasId, labels.length, horizontal);
+
   const ctx = document.getElementById(canvasId).getContext("2d");
+  const valueAxis = horizontal ? "x" : "y";
+  const categoryAxis = horizontal ? "y" : "x";
+
   chartInstances[key] = new Chart(ctx, {
     type: "bar",
     data: { labels, datasets },
     options: {
+      indexAxis: horizontal ? "y" : "x",
       responsive: true,
+      maintainAspectRatio: false,
+      layout: {
+        padding: {
+          top: 4,
+          right: horizontal ? 12 : 6,
+          left: 0,
+          bottom: 0,
+        },
+      },
       plugins: {
-        legend: { display: datasets.length > 1 },
+        legend: {
+          display: datasets.length > 1,
+          position: "top",
+          labels: {
+            boxWidth: mobile ? 14 : 28,
+            font: { size: mobile ? 11 : 12 },
+          },
+        },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              const idx = items[0]?.dataIndex ?? 0;
+              return labels[idx] || "";
+            },
+            label: (context) => {
+              const raw = horizontal ? context.parsed.x : context.parsed.y;
+              const formatted = isEuro ? formatEur(raw) : `${raw} Stk.`;
+              return `${context.dataset.label}: ${formatted}`;
+            },
+          },
+        },
       },
       scales: {
-        y: {
+        [categoryAxis]: {
+          ticks: {
+            autoSkip: !horizontal,
+            maxRotation: horizontal ? 0 : mobile ? 35 : 25,
+            minRotation: 0,
+            font: { size: mobile ? 11 : 12 },
+            callback: function (value) {
+              const rawLabel = this.getLabelForValue(value);
+              return shortenLabel(rawLabel, horizontal ? 20 : mobile ? 14 : 24);
+            },
+          },
+        },
+        [valueAxis]: {
           beginAtZero: true,
           ticks: {
+            maxTicksLimit: mobile ? 5 : 7,
+            font: { size: mobile ? 11 : 12 },
             callback: (value) => (isEuro ? `${value} €` : value),
           },
         },
@@ -69,24 +146,9 @@ function populateFilters(filterData) {
   });
 }
 
-async function loadBilanz() {
-  const params = new URLSearchParams();
-  if (artikelSelect.value) params.set("artikel_id", artikelSelect.value);
-  if (lagerplatzSelect.value) params.set("lagerplatz", lagerplatzSelect.value);
+let lastBilanzData = null;
 
-  const res = await fetch(`/api/bilanz?${params.toString()}`);
-  const data = await res.json();
-  if (!res.ok) return;
-
-  populateFilters(data.filter || {});
-
-  const kpis = data.kpis || {};
-  kpiLagerwert.textContent = formatEur(kpis.lagerwert_ek);
-  kpiBestand.textContent = `${kpis.gesamtbestand_stk || 0} Stk.`;
-  kpiEinkauf.textContent = formatEur(kpis.einkauf_summe);
-  kpiVerkauf.textContent = formatEur(kpis.verkauf_summe);
-  kpiRohertrag.textContent = formatEur(kpis.rohertrag);
-
+function renderAllCharts(data) {
   const artData = data.charts.artikel;
   const platzData = data.charts.platz;
 
@@ -96,7 +158,7 @@ async function loadBilanz() {
       data: artData.bestand,
       backgroundColor: "rgba(79, 110, 247, 0.72)",
     },
-  ]);
+  ], { forceHorizontalOnMobile: true });
 
   renderBarChart("bestandPlatz", "chart-bestand-platz", platzData.labels, [
     {
@@ -122,7 +184,7 @@ async function loadBilanz() {
         backgroundColor: "rgba(2, 132, 199, 0.75)",
       },
     ],
-    true
+    { isEuro: true, forceHorizontalOnMobile: true }
   );
 
   renderBarChart(
@@ -141,9 +203,39 @@ async function loadBilanz() {
         backgroundColor: "rgba(236, 72, 153, 0.75)",
       },
     ],
-    true
+    { isEuro: true }
   );
 }
+
+async function loadBilanz() {
+  const params = new URLSearchParams();
+  if (artikelSelect.value) params.set("artikel_id", artikelSelect.value);
+  if (lagerplatzSelect.value) params.set("lagerplatz", lagerplatzSelect.value);
+
+  const res = await fetch(`/api/bilanz?${params.toString()}`);
+  const data = await res.json();
+  if (!res.ok) return;
+
+  lastBilanzData = data;
+  populateFilters(data.filter || {});
+
+  const kpis = data.kpis || {};
+  kpiLagerwert.textContent = formatEur(kpis.lagerwert_ek);
+  kpiBestand.textContent = `${kpis.gesamtbestand_stk || 0} Stk.`;
+  kpiEinkauf.textContent = formatEur(kpis.einkauf_summe);
+  kpiVerkauf.textContent = formatEur(kpis.verkauf_summe);
+  kpiRohertrag.textContent = formatEur(kpis.rohertrag);
+
+  renderAllCharts(data);
+}
+
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (lastBilanzData) renderAllCharts(lastBilanzData);
+  }, 150);
+});
 
 artikelSelect.addEventListener("change", loadBilanz);
 lagerplatzSelect.addEventListener("change", loadBilanz);
