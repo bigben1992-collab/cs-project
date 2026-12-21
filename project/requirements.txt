@@ -1,4 +1,8 @@
 Flask>=3.0.0,<4.0.0
 requests>=2.31.0,<3.0.0
 gunicorn>=22.0.0,<24.0.0
+<<<<<<< HEAD
 psycopg2-binary
+=======
+psycopg2-binary
+>>>>>>> c2ffc58 (Enable dual-mode SQLite/PostgreSQL persistence for Neon)
