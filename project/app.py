@@ -479,6 +479,44 @@ def api_get_einkaufsliste():
             ]
 
     return jsonify({"liste": listen_name, "listen": listen, "positionen": positionen})
+@app.route("/api/einkaufslisten/erstellen", methods=["POST"])
+def api_einkaufsliste_erstellen():
+    data = request.get_json(silent=True) or {}
+    listen_name = (data.get("name") or "").strip()
+
+    if not listen_name:
+        return jsonify({"error": "Bitte einen Namen für die Einkaufsliste eingeben."}), 400
+
+    with get_db_connection() as conn:
+        _get_or_create_liste_id(conn, listen_name)
+        conn.commit()
+
+    return jsonify({"status": "ok", "name": listen_name}), 201
+
+@app.route("/api/einkaufslisten", methods=["DELETE"])
+def api_einkaufsliste_loeschen():
+    data = request.get_json(silent=True) or {}
+    listen_name = (data.get("name") or "").strip()
+
+    if not listen_name:
+        return jsonify({"error": "Bitte den Namen der zu löschenden Liste angeben."}), 400
+    if listen_name == "Standard-Einkaufsliste":
+        return jsonify({"error": "Die Standard-Einkaufsliste kann nicht gelöscht werden."}), 400
+
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT id FROM einkaufslisten WHERE name = ?",
+            (listen_name,),
+        ).fetchone()
+        if not row:
+            return jsonify({"error": f'Einkaufsliste "{listen_name}" wurde nicht gefunden.'}), 404
+
+        liste_id = row["id"]
+        conn.execute("DELETE FROM einkaufsliste_positionen WHERE liste_id = ?", (liste_id,))
+        conn.execute("DELETE FROM einkaufslisten WHERE id = ?", (liste_id,))
+        conn.commit()
+
+    return jsonify({"status": "ok", "deleted": listen_name})
 
 
 @app.route("/api/einkaufsliste/hinzufuegen", methods=["POST"])

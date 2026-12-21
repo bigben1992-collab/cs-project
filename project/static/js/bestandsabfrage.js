@@ -31,10 +31,12 @@ const umMenge = document.getElementById("um-menge");
 const btnCancelUmlagerung = document.getElementById("btn-cancel-umlagerung");
 
 // Einkaufsliste
+// Einkaufsliste
 const listeSelect = document.getElementById("liste-select");
 const neueListeInput = document.getElementById("neue-liste-input");
-const btnListeWechseln = document.getElementById("btn-liste-wechseln");
+const btnListeErstellen = document.getElementById("btn-liste-erstellen");
 const einkaufslisteTbody = document.getElementById("einkaufsliste-tbody");
+const btnListeLoeschen = document.getElementById("btn-liste-loeschen");
 
 let aktiveListe = "Standard-Einkaufsliste";
 
@@ -321,6 +323,9 @@ async function loadEinkaufsliste() {
   });
 
   renderEinkaufsliste(data.positionen || []);
+  if (btnListeLoeschen) {
+    btnListeLoeschen.disabled = aktiveListe === "Standard-Einkaufsliste";
+  }
 }
 
 anpassenForm.addEventListener("submit", async (e) => {
@@ -381,12 +386,72 @@ btnCancelUmlagerung.addEventListener("click", () => {
   umlagerungPanel.style.display = "none";
 });
 
-btnListeWechseln.addEventListener("click", async () => {
-  const custom = neueListeInput.value.trim();
-  aktiveListe = custom || listeSelect.value || "Standard-Einkaufsliste";
-  neueListeInput.value = "";
-  await loadEinkaufsliste();
-});
+if (btnListeErstellen) {
+  btnListeErstellen.addEventListener("click", async () => {
+    const neuerName = neueListeInput.value.trim();
+    if (!neuerName) {
+      showFeedback("Bitte einen Namen für die neue Einkaufsliste eingeben.", true);
+      neueListeInput.focus();
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/einkaufslisten/erstellen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: neuerName }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showFeedback(data.error || "Liste konnte nicht erstellt werden.", true);
+        return;
+      }
+
+      aktiveListe = data.name || neuerName;
+      neueListeInput.value = "";
+      showFeedback(`Einkaufsliste "${aktiveListe}" erstellt und ausgewählt.`);
+      await loadEinkaufsliste();
+    } catch (err) {
+      showFeedback("Netzwerkfehler beim Erstellen der Einkaufsliste.", true);
+    }
+  });
+}
+
+if (btnListeLoeschen) {
+  btnListeLoeschen.addEventListener("click", async () => {
+    const zielListe = listeSelect.value || aktiveListe;
+    if (!zielListe || zielListe === "Standard-Einkaufsliste") {
+      showFeedback("Die Standard-Einkaufsliste kann nicht gelöscht werden.", true);
+      return;
+    }
+
+    const bestaetigt = window.confirm(
+      `Einkaufsliste "${zielListe}" inklusive aller darin enthaltenen Positionen wirklich löschen?`
+    );
+    if (!bestaetigt) return;
+
+    try {
+      const res = await fetch("/api/einkaufslisten", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: zielListe }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showFeedback(data.error || "Liste konnte nicht gelöscht werden.", true);
+        return;
+      }
+
+      aktiveListe = "Standard-Einkaufsliste";
+      showFeedback(`Einkaufsliste "${zielListe}" wurde gelöscht.`);
+      await loadEinkaufsliste();
+    } catch (err) {
+      showFeedback("Netzwerkfehler beim Löschen der Einkaufsliste.", true);
+    }
+  });
+}
 
 listeSelect.addEventListener("change", async () => {
   aktiveListe = listeSelect.value;

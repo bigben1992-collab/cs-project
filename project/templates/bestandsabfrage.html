@@ -1,202 +1,319 @@
 <!--bestandsabfrage.html coded with help by Gemini-->
 
-{% extends "base.html" %}
+{% extends "base.html" %} {% block title %}Bestandsabfrage &amp; Anpassung –
+Lagerverwaltung{% endblock %} {% block content %}
+<header class="page-header">
+  <h1 class="page-title" style="color: var(--purple)">
+    Bestandsabfrage &amp; Anpassung
+  </h1>
+  <p class="page-subtitle">
+    Nach Artikel, Lagerplatz oder Menge 0 filtern, anpassen, umlagern &amp;
+    Einkaufsliste pflegen
+  </p>
+</header>
 
-{% block title %}Bestandsabfrage &amp; Anpassung – Lagerverwaltung{% endblock %}
+<nav class="nav-panel">
+  <div class="nav-top">
+    <strong>📍 Navigation / Modul wechseln</strong>
+    <button type="button" id="nav-toggle-btn" class="nav-toggle">
+      Einklappen
+    </button>
+  </div>
+  <div id="nav-links-panel" class="nav-links">
+    <a href="{{ url_for('index') }}" class="nav-pill">🏠 Hauptmenü</a>
+    <a href="{{ url_for('einkauf') }}" class="nav-pill">📥 Ware Einkaufen</a>
+    <a href="{{ url_for('verkauf') }}" class="nav-pill">📤 Ware Verkaufen</a>
+    <a href="{{ url_for('bilanz') }}" class="nav-pill">📊 Bilanz</a>
+  </div>
+</nav>
 
-{% block content %}
-  <header class="page-header">
-    <h1 class="page-title" style="color: var(--purple);">Bestandsabfrage &amp; Anpassung</h1>
-    <p class="page-subtitle">Nach Artikel, Lagerplatz oder Menge 0 filtern, anpassen, umlagern &amp; Einkaufsliste pflegen</p>
-  </header>
+<section class="panel-card wide accent-purple">
+  <div class="panel-header">
+    <h2>📋 Bestände filtern, anpassen &amp; umlagern</h2>
+  </div>
 
-  <nav class="nav-panel">
-    <div class="nav-top">
-      <strong>📍 Navigation / Modul wechseln</strong>
-      <button type="button" id="nav-toggle-btn" class="nav-toggle">Einklappen</button>
+  <div class="scanner-box">
+    <div id="qr-reader" style="max-width: 360px; margin: 0 auto 10px"></div>
+    <button
+      type="button"
+      id="btn-start-camera"
+      class="btn btn-secondary btn-sm"
+    >
+      📷 Kamera starten
+    </button>
+    <button
+      type="button"
+      id="btn-stop-camera"
+      class="btn btn-secondary btn-sm"
+      style="display: none"
+    >
+      ⏹ Kamera stoppen
+    </button>
+    <div style="margin-top: 8px">
+      <label
+        for="file-scan-input"
+        style="
+          cursor: pointer;
+          text-decoration: underline;
+          color: var(--blue);
+          font-size: 0.88rem;
+        "
+      >
+        Scan an Image File
+      </label>
+      <input
+        type="file"
+        id="file-scan-input"
+        accept="image/*"
+        style="display: none"
+      />
     </div>
-    <div id="nav-links-panel" class="nav-links">
-      <a href="{{ url_for('index') }}" class="nav-pill">🏠 Hauptmenü</a>
-      <a href="{{ url_for('einkauf') }}" class="nav-pill">📥 Ware Einkaufen</a>
-      <a href="{{ url_for('verkauf') }}" class="nav-pill">📤 Ware Verkaufen</a>
-      <a href="{{ url_for('bilanz') }}" class="nav-pill">📊 Bilanz</a>
+    <div id="scan-status" class="status-text">
+      Barcode per Kamera oder Bild scannen, um den Bestand direkt zu filtern.
     </div>
-  </nav>
+  </div>
 
-  <section class="panel-card wide accent-purple">
-    <div class="panel-header">
-      <h2>📋 Bestände filtern, anpassen &amp; umlagern</h2>
+  <div class="filter-box">
+    <div class="radio-row">
+      <span>Auswahlbasis:</span>
+      <label>
+        <input
+          type="radio"
+          name="auswahlbasis"
+          id="radio-alle"
+          value="alle"
+          checked
+        />
+        📦 Alle Artikel
+      </label>
+      <label>
+        <input type="radio" name="auswahlbasis" id="radio-null" value="null" />
+        ⚠️ Nur Bestand 0
+      </label>
     </div>
 
-    <div class="scanner-box">
-      <div id="qr-reader" style="max-width: 360px; margin: 0 auto 10px;"></div>
-      <button type="button" id="btn-start-camera" class="btn btn-secondary btn-sm">📷 Kamera starten</button>
-      <button type="button" id="btn-stop-camera" class="btn btn-secondary btn-sm" style="display: none;">⏹ Kamera stoppen</button>
-      <div style="margin-top: 8px;">
-        <label for="file-scan-input" style="cursor: pointer; text-decoration: underline; color: var(--blue); font-size: 0.88rem;">
-          Scan an Image File
-        </label>
-        <input type="file" id="file-scan-input" accept="image/*" style="display: none;">
+    <div class="filter-grid">
+      <div>
+        <label class="form-label" for="filter-suche"
+          >🔍 Artikel (EAN oder Name)</label
+        >
+        <input
+          type="text"
+          id="filter-suche"
+          class="form-control"
+          placeholder="EAN oder Name suchen..."
+        />
       </div>
-      <div id="scan-status" class="status-text">
-        Barcode per Kamera oder Bild scannen, um den Bestand direkt zu filtern.
+
+      <div>
+        <label class="form-label" for="filter-lagerplatz">📍 Lagerplatz</label>
+        <select id="filter-lagerplatz" class="form-control">
+          <option value="">-- Alle Lagerorte --</option>
+        </select>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          id="btn-aktualisieren"
+          class="btn btn-purple"
+          style="width: 100%"
+        >
+          🔄 Aktualisieren
+        </button>
       </div>
     </div>
+  </div>
 
-    <div class="filter-box">
-      <div class="radio-row">
-        <span>Auswahlbasis:</span>
-        <label>
-          <input type="radio" name="auswahlbasis" id="radio-alle" value="alle" checked>
-          📦 Alle Artikel
-        </label>
-        <label>
-          <input type="radio" name="auswahlbasis" id="radio-null" value="null">
-          ⚠️ Nur Bestand 0
-        </label>
-      </div>
+  <div id="bestand-feedback" class="alert-box"></div>
+
+  <div id="anpassen-panel" class="sub-card" style="display: none">
+    <h3 style="margin-top: 0">✏️ Bezeichnung, Menge &amp; Preise anpassen</h3>
+    <form id="anpassen-form">
+      <input type="hidden" id="edit-artikel-id" />
+      <input type="hidden" id="edit-lagerplatz-id" />
 
       <div class="filter-grid">
         <div>
-          <label class="form-label" for="filter-suche">🔍 Artikel (EAN oder Name)</label>
-          <input type="text" id="filter-suche" class="form-control" placeholder="EAN oder Name suchen...">
+          <label class="form-label" for="edit-name"
+            >Bezeichnung / Warenname</label
+          >
+          <input type="text" id="edit-name" class="form-control" required />
         </div>
-
         <div>
-          <label class="form-label" for="filter-lagerplatz">📍 Lagerplatz</label>
-          <select id="filter-lagerplatz" class="form-control">
-            <option value="">-- Alle Lagerorte --</option>
-          </select>
+          <label class="form-label" for="edit-menge"
+            >Menge (<span id="edit-platz-label"></span>)</label
+          >
+          <input
+            type="number"
+            id="edit-menge"
+            class="form-control"
+            min="0"
+            required
+          />
         </div>
-
         <div>
-          <button type="button" id="btn-aktualisieren" class="btn btn-purple" style="width: 100%;">
-            🔄 Aktualisieren
-          </button>
+          <label class="form-label" for="edit-ek">EK-Preis (€)</label>
+          <input
+            type="number"
+            id="edit-ek"
+            class="form-control"
+            step="0.01"
+            min="0"
+            required
+          />
+        </div>
+        <div>
+          <label class="form-label" for="edit-vk">VK-Preis (€)</label>
+          <input
+            type="number"
+            id="edit-vk"
+            class="form-control"
+            step="0.01"
+            min="0"
+            required
+          />
         </div>
       </div>
-    </div>
 
-    <div id="bestand-feedback" class="alert-box"></div>
+      <div style="margin-top: 14px; display: flex; gap: 10px">
+        <button type="submit" class="btn btn-purple">
+          Änderungen speichern
+        </button>
+        <button
+          type="button"
+          id="btn-cancel-anpassen"
+          class="btn btn-secondary"
+        >
+          Abbrechen
+        </button>
+      </div>
+    </form>
+  </div>
 
-    <div id="anpassen-panel" class="sub-card" style="display: none;">
-      <h3 style="margin-top: 0;">✏️ Bezeichnung, Menge &amp; Preise anpassen</h3>
-      <form id="anpassen-form">
-        <input type="hidden" id="edit-artikel-id">
-        <input type="hidden" id="edit-lagerplatz-id">
+  <div id="umlagerung-panel" class="sub-card" style="display: none">
+    <h3 style="margin-top: 0">🔄 Artikel umlagern</h3>
+    <p id="umlagerung-info" style="margin-top: 0; color: var(--muted)"></p>
+    <form id="umlagerung-form">
+      <input type="hidden" id="um-artikel-id" />
+      <input type="hidden" id="um-quell-platz-id" />
 
-        <div class="filter-grid">
-          <div>
-            <label class="form-label" for="edit-name">Bezeichnung / Warenname</label>
-            <input type="text" id="edit-name" class="form-control" required>
-          </div>
-          <div>
-            <label class="form-label" for="edit-menge">Menge (<span id="edit-platz-label"></span>)</label>
-            <input type="number" id="edit-menge" class="form-control" min="0" required>
-          </div>
-          <div>
-            <label class="form-label" for="edit-ek">EK-Preis (€)</label>
-            <input type="number" id="edit-ek" class="form-control" step="0.01" min="0" required>
-          </div>
-          <div>
-            <label class="form-label" for="edit-vk">VK-Preis (€)</label>
-            <input type="number" id="edit-vk" class="form-control" step="0.01" min="0" required>
-          </div>
+      <div class="filter-grid">
+        <div>
+          <label class="form-label" for="um-ziel-platz">Ziel-Lagerplatz</label>
+          <input
+            type="text"
+            id="um-ziel-platz"
+            class="form-control"
+            placeholder="z. B. B2"
+            required
+          />
         </div>
-
-        <div style="margin-top: 14px; display: flex; gap: 10px;">
-          <button type="submit" class="btn btn-purple">Änderungen speichern</button>
-          <button type="button" id="btn-cancel-anpassen" class="btn btn-secondary">Abbrechen</button>
+        <div>
+          <label class="form-label" for="um-menge">Umlagerungsmenge</label>
+          <input
+            type="number"
+            id="um-menge"
+            class="form-control"
+            min="1"
+            value="1"
+            required
+          />
         </div>
-      </form>
-    </div>
+      </div>
 
-    <div id="umlagerung-panel" class="sub-card" style="display: none;">
-      <h3 style="margin-top: 0;">🔄 Artikel umlagern</h3>
-      <p id="umlagerung-info" style="margin-top: 0; color: var(--muted);"></p>
-      <form id="umlagerung-form">
-        <input type="hidden" id="um-artikel-id">
-        <input type="hidden" id="um-quell-platz-id">
+      <div style="margin-top: 14px; display: flex; gap: 10px">
+        <button type="submit" class="btn btn-purple">Umlagerung buchen</button>
+        <button
+          type="button"
+          id="btn-cancel-umlagerung"
+          class="btn btn-secondary"
+        >
+          Abbrechen
+        </button>
+      </div>
+    </form>
+  </div>
 
-        <div class="filter-grid">
-          <div>
-            <label class="form-label" for="um-ziel-platz">Ziel-Lagerplatz</label>
-            <input type="text" id="um-ziel-platz" class="form-control" placeholder="z. B. B2" required>
-          </div>
-          <div>
-            <label class="form-label" for="um-menge">Umlagerungsmenge</label>
-            <input type="number" id="um-menge" class="form-control" min="1" value="1" required>
-          </div>
-        </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Barcode / EAN</th>
+          <th>Warenname</th>
+          <th>Lagerplatz</th>
+          <th>Akt. Bestand</th>
+          <th>EK-Preis</th>
+          <th>VK-Preis</th>
+          <th>Aktionen</th>
+        </tr>
+      </thead>
+      <tbody id="bestand-tbody">
+        <tr>
+          <td colspan="7">Lade Bestände...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 
-        <div style="margin-top: 14px; display: flex; gap: 10px;">
-          <button type="submit" class="btn btn-purple">Umlagerung buchen</button>
-          <button type="button" id="btn-cancel-umlagerung" class="btn btn-secondary">Abbrechen</button>
-        </div>
-      </form>
+  <div class="einkaufsliste-card">
+    <div class="einkaufsliste-header">
+      <div>
+        <h3 style="margin: 0">🛒 Einkaufsliste bearbeiten &amp; abhaken</h3>
+        <small style="color: var(--muted)">
+          Positionen hinzufügen, Menge oder Lagerplatz ändern, abhaken oder
+          entfernen.
+        </small>
+      </div>
+      <div
+        style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"
+      >
+        <select
+          id="liste-select"
+          class="form-control"
+          style="width: auto"
+        ></select>
+        <input
+          type="text"
+          id="neue-liste-input"
+          class="form-control"
+          placeholder="Neue Liste (z. B. Getränke)"
+          style="width: 190px"
+        />
+        <button
+          type="button"
+          id="btn-liste-erstellen"
+          class="btn btn-purple btn-sm"
+        >
+          + Erstellen
+        </button>
+        <button type="button" id="btn-liste-loeschen" class="btn btn-secondary btn-sm" title="Aktuelle Liste löschen">🗑 Löschen</button>
+      </div>
     </div>
 
     <div class="table-wrap">
       <table class="data-table">
         <thead>
           <tr>
-            <th>Barcode / EAN</th>
-            <th>Warenname</th>
+            <th>Erledigt</th>
+            <th>EAN</th>
+            <th>Artikel</th>
             <th>Lagerplatz</th>
-            <th>Akt. Bestand</th>
-            <th>EK-Preis</th>
-            <th>VK-Preis</th>
-            <th>Aktionen</th>
+            <th>Bestellmenge</th>
+            <th>Aktion</th>
           </tr>
         </thead>
-        <tbody id="bestand-tbody">
+        <tbody id="einkaufsliste-tbody">
           <tr>
-            <td colspan="7">Lade Bestände...</td>
+            <td colspan="6">Lade Einkaufsliste...</td>
           </tr>
         </tbody>
       </table>
     </div>
-
-    <div class="einkaufsliste-card">
-      <div class="einkaufsliste-header">
-        <div>
-          <h3 style="margin: 0;">🛒 Einkaufsliste bearbeiten &amp; abhaken</h3>
-          <small style="color: var(--muted);">
-            Positionen hinzufügen, Menge oder Lagerplatz ändern, abhaken oder entfernen.
-          </small>
-        </div>
-        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-          <select id="liste-select" class="form-control" style="width: auto;"></select>
-          <input type="text" id="neue-liste-input" class="form-control" placeholder="Neue Liste..." style="width: 150px;">
-          <button type="button" id="btn-liste-wechseln" class="btn btn-secondary btn-sm">Laden</button>
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Erledigt</th>
-              <th>EAN</th>
-              <th>Artikel</th>
-              <th>Lagerplatz</th>
-              <th>Bestellmenge</th>
-              <th>Aktion</th>
-            </tr>
-          </thead>
-          <tbody id="einkaufsliste-tbody">
-            <tr>
-              <td colspan="6">Lade Einkaufsliste...</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-{% endblock %}
-
-{% block scripts %}
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script src="{{ url_for('static', filename='js/scanner-helper.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/bestandsabfrage.js') }}"></script>
+  </div>
+</section>
+{% endblock %} {% block scripts %}
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="{{ url_for('static', filename='js/scanner-helper.js') }}"></script>
+<script src="{{ url_for('static', filename='js/bestandsabfrage.js') }}"></script>
 {% endblock %}
