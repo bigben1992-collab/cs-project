@@ -1,21 +1,44 @@
-<!--base .html coded with help by Gemini-->
+<!-- base.html coded with help by Gemini -->
 
 <!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#4f6ef7">
   <title>{% block title %}Lagerverwaltung{% endblock %}</title>
+
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
   <div class="page-container">
     <div class="logo-box">[ Ihr Logo hier ]</div>
 
+    {% if session.get("user_id") %}
+      <div class="user-bar">
+        <span class="user-bar-tenant">🏢 <strong>{{ session.get("tenant_name", "Mein Lager") }}</strong></span>
+        <form method="post" action="{{ url_for('logout') }}" class="user-bar-form">
+          <button type="submit" class="btn btn-secondary btn-sm">🚪 Abmelden</button>
+        </form>
+      </div>
+    {% endif %}
+
     {% block content %}{% endblock %}
   </div>
 
   <script src="{{ url_for('static', filename='js/nav.js') }}"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch((err) => {
+          console.warn("Service Worker Registrierung fehlgeschlagen:", err);
+        });
+      });
+    }
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
