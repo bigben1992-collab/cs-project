@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Registrieren – Lagerverwaltung{% endblock %}
+
+{% block content %}
+  <section class="panel-card accent-green" style="max-width: 440px;">
+    <div class="panel-header">
+      <h2>🆕 Konto &amp; Lager anlegen</h2>
+    </div>
+
+    {% if error %}
+      <div class="alert-box alert-error" style="display: block; margin-top: 0; margin-bottom: 14px;">
+        {{ error }}
+      </div>
+    {% endif %}
+
+    <form method="post">
+      <div class="form-group">
+        <label class="form-label" for="tenant_name">Betrieb / Lagername</label>
+        <input id="tenant_name" name="tenant_name" type="text" class="form-control" required value="{{ tenant_name or '' }}">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="email">E-Mail</label>
+        <input id="email" name="email" type="email" class="form-control" required value="{{ email or '' }}">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="password">Passwort (mind. 6 Zeichen)</label>
+        <input id="password" name="password" type="password" class="form-control" minlength="6" required>
+      </div>
+      <button type="submit" class="btn btn-green btn-block">Kostenlos starten</button>
+    </form>
+
+    <p class="status-text" style="text-align: center; margin-top: 16px;">
+      Bereits registriert? <a href="{{ url_for('login') }}">Zum Login</a>
+    </p>
+  </section>
+{% endblock %}
