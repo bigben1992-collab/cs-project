@@ -2,6 +2,7 @@
 import os
 from functools import wraps
 
+import requests
 from flask import (
     Flask,
     g,
@@ -167,9 +168,8 @@ def logout():
     return redirect(url_for("login"))
 
 
-
 # ---------------------------------------------------------------------------
-# PWA: Service Worker im Root-Scope
+# PWA & TWA: Service Worker und Digital Asset Links (öffentlich)
 # ---------------------------------------------------------------------------
 
 @app.route("/sw.js")
@@ -179,6 +179,31 @@ def service_worker():
     response.headers["Service-Worker-Allowed"] = "/"
     response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+@app.route("/.well-known/assetlinks.json")
+def assetlinks():
+    sha256_fingerprint = (os.environ.get("ANDROID_SHA256_FINGERPRINT") or "").strip().upper()
+    package_name = (os.environ.get("ANDROID_PACKAGE_NAME") or "app.lagerverwaltung.twa").strip()
+
+    if not sha256_fingerprint:
+        return jsonify([]), 200
+
+    payload = [
+        {
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "android_app",
+                "package_name": package_name,
+                "sha256_cert_fingerprints": [sha256_fingerprint],
+            },
+        }
+    ]
+    response = jsonify(payload)
+    response.headers["Content-Type"] = "application/json; charset=utf-8"
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
+
 
 # ---------------------------------------------------------------------------
 # Seitenrouten (geschützt)
