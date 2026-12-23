@@ -2,11 +2,11 @@
 import os
 from functools import wraps
 
-import requests
 from flask import (
     Flask,
     g,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -166,6 +166,19 @@ def logout():
     session.clear()
     return redirect(url_for("login"))
 
+
+
+# ---------------------------------------------------------------------------
+# PWA: Service Worker im Root-Scope
+# ---------------------------------------------------------------------------
+
+@app.route("/sw.js")
+def service_worker():
+    response = make_response(app.send_static_file("sw.js"))
+    response.headers["Content-Type"] = "application/javascript; charset=utf-8"
+    response.headers["Service-Worker-Allowed"] = "/"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 # ---------------------------------------------------------------------------
 # Seitenrouten (geschützt)

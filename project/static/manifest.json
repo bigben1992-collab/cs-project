@@ -1,0 +1,32 @@
+{
+  "name": "Lagerverwaltung & Warenwirtschaft",
+  "short_name": "LagerApp",
+  "description": "Mandantenfähige Lagerverwaltung mit EAN-Scan, Einkauf, Verkauf, Umlagerung und Bilanz.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f7fb",
+  "theme_color": "#4f6ef7",
+  "lang": "de",
+  "icons": [
+    {
+      "src": "/static/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
